@@ -179,14 +179,25 @@ class TerminalInputView(context: Context) : EditText(context) {
 
     override fun onCheckIsTextEditor(): Boolean = true
 
-    // In text mode Gboard can consume editing shortcuts before onKeyDown.
-    // Let the remote line editor determine the word boundary, including after dictation.
-    private fun handleWordErase(event: KeyEvent): Boolean {
-        if (event.keyCode != KeyEvent.KEYCODE_DEL) return false
-        if (event.action == KeyEvent.ACTION_UP) return shortcutKeysDown.remove(event.keyCode)
+    // Gboard can consume editing shortcuts before onKeyDown, or send them
+    // back through the input connection.
+    private fun handleEditingShortcut(event: KeyEvent): Boolean {
+        val keyCode = event.keyCode
+        if (keyCode != KeyEvent.KEYCODE_DEL && keyCode != KeyEvent.KEYCODE_V) return false
+        if (event.action == KeyEvent.ACTION_UP) return shortcutKeysDown.remove(keyCode)
         if (event.action != KeyEvent.ACTION_DOWN) return false
+
+        if (keyCode == KeyEvent.KEYCODE_V) {
+            if (keyCode in shortcutKeysDown) return true
+            val paste = onClipboardPaste ?: return false
+            if (!event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return false
+            shortcutKeysDown.add(keyCode)
+            paste()
+            return true
+        }
+
         if (!event.hasModifiers(KeyEvent.META_CTRL_ON)) return false
-        shortcutKeysDown.add(event.keyCode)
+        shortcutKeysDown.add(keyCode)
         clearSuppression("wordErase")
         activeInputConnection?.invalidateImeMirror()
         emitTerminalText("wordErase", "\u001b\u007f") // Alt+Backspace. Ctrl+W closes a Herdr tab.
@@ -194,18 +205,10 @@ class TerminalInputView(context: Context) : EditText(context) {
     }
 
     override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean =
-        handleWordErase(event) || super.onKeyPreIme(keyCode, event)
+        handleEditingShortcut(event) || super.onKeyPreIme(keyCode, event)
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (handleWordErase(event)) return true
-        val paste = onClipboardPaste
-        if (keyCode == KeyEvent.KEYCODE_V && event.isCtrlPressed &&
-            !event.isAltPressed && !event.isMetaPressed && paste != null
-        ) {
-            if (shortcutKeysDown.add(keyCode)) paste()
-            return true
-        }
-        if (keyCode == KeyEvent.KEYCODE_V && keyCode in shortcutKeysDown) return true
+        if (handleEditingShortcut(event)) return true
         val zoom = onFontZoom
         if (zoom != null && event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed) {
             val step = when (keyCode) {
@@ -705,8 +708,17 @@ class TerminalInputView(context: Context) : EditText(context) {
             return ok
         }
 
+        override fun performContextMenuAction(id: Int): Boolean {
+            val paste = view.onClipboardPaste
+            if ((id == android.R.id.paste || id == android.R.id.pasteAsPlainText) && paste != null) {
+                paste()
+                return true
+            }
+            return super.performContextMenuAction(id)
+        }
+
         override fun sendKeyEvent(event: KeyEvent): Boolean {
-            if (view.handleWordErase(event)) return true
+            if (view.handleEditingShortcut(event)) return true
             logConn(
                 "sendKeyEvent action=${event.action} keyCode=${event.keyCode} unicode=${event.unicodeChar} meta=${event.metaState} flags=${event.flags}",
             )
