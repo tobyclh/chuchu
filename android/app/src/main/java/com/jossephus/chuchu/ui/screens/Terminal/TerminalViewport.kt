@@ -330,7 +330,9 @@ internal fun TerminalViewport(
             },
             onText = { text ->
                 if (!chuchuKeys.handleText(text)) {
-                    vm.dispatchTextWithModifierState(text, modifierState)
+                    // Send Alt+Backspace as one write so ESC cannot arrive as a separate key.
+                    if (text == "\u001b\u007f") vm.onTextInput(text)
+                    else vm.dispatchTextWithModifierState(text, modifierState)
                 }
             },
             onKey = { key, codepoint, mods, action, charCode ->

@@ -179,7 +179,25 @@ class TerminalInputView(context: Context) : EditText(context) {
 
     override fun onCheckIsTextEditor(): Boolean = true
 
+    // In text mode Gboard can consume editing shortcuts before onKeyDown.
+    // Let the remote line editor determine the word boundary, including after dictation.
+    private fun handleWordErase(event: KeyEvent): Boolean {
+        if (event.keyCode != KeyEvent.KEYCODE_DEL) return false
+        if (event.action == KeyEvent.ACTION_UP) return shortcutKeysDown.remove(event.keyCode)
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+        if (!event.hasModifiers(KeyEvent.META_CTRL_ON)) return false
+        shortcutKeysDown.add(event.keyCode)
+        clearSuppression("wordErase")
+        activeInputConnection?.invalidateImeMirror()
+        emitTerminalText("wordErase", "\u001b\u007f") // Alt+Backspace. Ctrl+W closes a Herdr tab.
+        return true
+    }
+
+    override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean =
+        handleWordErase(event) || super.onKeyPreIme(keyCode, event)
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (handleWordErase(event)) return true
         val paste = onClipboardPaste
         if (keyCode == KeyEvent.KEYCODE_V && event.isCtrlPressed &&
             !event.isAltPressed && !event.isMetaPressed && paste != null
@@ -688,6 +706,7 @@ class TerminalInputView(context: Context) : EditText(context) {
         }
 
         override fun sendKeyEvent(event: KeyEvent): Boolean {
+            if (view.handleWordErase(event)) return true
             logConn(
                 "sendKeyEvent action=${event.action} keyCode=${event.keyCode} unicode=${event.unicodeChar} meta=${event.metaState} flags=${event.flags}",
             )
