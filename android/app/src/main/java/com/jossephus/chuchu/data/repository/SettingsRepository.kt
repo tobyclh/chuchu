@@ -68,7 +68,7 @@ class SettingsRepository(context: Context) {
     val hideScreenContents: StateFlow<Boolean> = _hideScreenContents.asStateFlow()
 
     private val _remoteClipboardWriteEnabled =
-        MutableStateFlow(prefs.getBoolean(KEY_REMOTE_CLIPBOARD_WRITE_ENABLED, false))
+        MutableStateFlow(prefs.getBoolean(KEY_REMOTE_CLIPBOARD_WRITE_ENABLED, true))
     val remoteClipboardWriteEnabled: StateFlow<Boolean> = _remoteClipboardWriteEnabled.asStateFlow()
     private val _disableAutocorrect = MutableStateFlow(prefs.getBoolean(KEY_DISABLE_AUTOCORRECT, true))
     val disableAutocorrect: StateFlow<Boolean> = _disableAutocorrect.asStateFlow()

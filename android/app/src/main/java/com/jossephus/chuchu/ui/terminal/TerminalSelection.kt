@@ -232,3 +232,24 @@ internal fun TerminalSelectionHandle(
         }
     }
 }
+
+private val webLink = Regex("""https?://[^\s<>"'\u0000-\u001f]+""", RegexOption.IGNORE_CASE)
+
+internal fun TerminalSnapshot.webLinkAt(cellIndex: Int): String? {
+    if (cols <= 0 || cellIndex !in codepoints.indices) return null
+    val rowStart = cellIndex - cellIndex % cols
+    val rowEnd = minOf(rowStart + cols, codepoints.size)
+    var clickedOffset = 0
+    val row = buildString {
+        for (cell in rowStart until rowEnd) {
+            if (cell == cellIndex) clickedOffset = length
+            val cp = codepoints[cell]
+            appendCodePoint(if (cp > 0 && Character.isValidCodePoint(cp)) cp else ' '.code)
+        }
+    }
+    val match = webLink.findAll(row).firstOrNull { clickedOffset in it.range } ?: return null
+    val url = match.value.trimEnd('.', ',', ';', ':', '!', '?')
+    if (clickedOffset >= match.range.first + url.length) return null
+    val uri = android.net.Uri.parse(url)
+    return url.takeIf { !uri.host.isNullOrEmpty() }
+}

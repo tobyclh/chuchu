@@ -1,5 +1,8 @@
 package com.jossephus.chuchu.ui.screens.Terminal
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -32,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -227,6 +231,7 @@ internal fun TerminalViewport(
     val snapshot = liveState.snapshot ?: return
     var contextMenuPosition by remember(sessionState.handle) { mutableStateOf<Offset?>(null) }
     val mouseScope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     Box(modifier = modifier) {
         TerminalCanvas(
@@ -251,6 +256,14 @@ internal fun TerminalViewport(
             onTap = {
                 vm.onTerminalTap()
                 requestInputFocus()
+            },
+            onOpenLink = { link ->
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addCategory(Intent.CATEGORY_BROWSABLE))
+                    true
+                } catch (_: ActivityNotFoundException) {
+                    false
+                }
             },
             onPrimaryClick = vm::onPrimaryMouseClick,
             onSecondaryClick = { position, forceLocalMenu ->

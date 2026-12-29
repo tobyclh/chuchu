@@ -83,7 +83,7 @@ class TerminalSessionRepository private constructor(application: Application) {
 
     private fun canPublishTerminalClipboard(tabId: String): Boolean {
         if (!settingsRepository.remoteClipboardWriteEnabled.value) return false
-        return attachedClients > 0 && _activeTabId.value == tabId
+        return visible && attachedClients > 0 && _activeTabId.value == tabId
     }
 
     private val _tabs = MutableStateFlow<List<TabSession>>(emptyList())

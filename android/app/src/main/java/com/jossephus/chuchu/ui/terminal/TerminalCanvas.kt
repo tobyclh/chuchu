@@ -74,6 +74,7 @@ fun TerminalCanvas(
     onResize: (cols: Int, rows: Int, cellWidth: Int, cellHeight: Int, widthPx: Int, heightPx: Int) -> Unit =
         { _, _, _, _, _, _ -> },
     onTap: () -> Unit = {},
+    onOpenLink: (String) -> Boolean = { false },
     onPrimaryClick: (x: Float, y: Float) -> Unit = { _, _ -> },
     onSecondaryClick: (Offset, forceLocalMenu: Boolean) -> Unit = { _, _ -> },
     onAppSelectionDrag: (action: Int, x: Float, y: Float) -> Unit = { _, _, _ -> },
@@ -203,6 +204,7 @@ fun TerminalCanvas(
     val currentSelectionState = rememberUpdatedState(selection)
     val currentOnSelectionChange = rememberUpdatedState(onSelectionChange)
     val currentOnTap = rememberUpdatedState(onTap)
+    val currentOnOpenLink = rememberUpdatedState(onOpenLink)
     val currentOnPrimaryClick = rememberUpdatedState(onPrimaryClick)
     val currentOnSecondaryClick = rememberUpdatedState(onSecondaryClick)
     val currentOnAppSelectionDrag = rememberUpdatedState(onAppSelectionDrag)
@@ -456,6 +458,10 @@ fun TerminalCanvas(
                                             if (currentSelectionState.value != null) {
                                                 currentOnSelectionChange.value(null)
                                             } else {
+                                                val link = s.cellAt(
+                                                    tapPos.x, tapPos.y, currentCellWidth.value, currentCellHeight.value,
+                                                )?.let { s.webLinkAt(it) }
+                                                if (link != null && currentOnOpenLink.value(link)) break
                                                 currentOnPrimaryClick.value(tapPos.x, tapPos.y)
                                                 currentOnTap.value()
                                             }
