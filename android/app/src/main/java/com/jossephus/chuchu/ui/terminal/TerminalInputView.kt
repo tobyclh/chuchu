@@ -589,6 +589,9 @@ class TerminalInputView(context: Context) : EditText(context) {
             return true
         }
 
+        // The IME buffer mirrors terminal input and cannot tell where a sentence starts.
+        override fun getCursorCapsMode(reqModes: Int): Int = 0
+
         override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence {
             val end = imeSelectionStart()
             return imeDocument().substring((end - n).coerceAtLeast(0), end)
