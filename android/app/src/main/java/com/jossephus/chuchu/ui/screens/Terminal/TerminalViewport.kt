@@ -25,14 +25,24 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import com.jossephus.chuchu.R
 import com.jossephus.chuchu.service.terminal.SessionStatus
 import com.jossephus.chuchu.data.repository.SettingsRepository
@@ -215,6 +225,8 @@ internal fun TerminalViewport(
     // Read here rather than by the screen, so a new frame of output recomposes only the viewport.
     val liveState by vm.sessionState.collectAsStateWithLifecycle()
     val snapshot = liveState.snapshot ?: return
+    var contextMenuPosition by remember(sessionState.handle) { mutableStateOf<Offset?>(null) }
+    val mouseScope = rememberCoroutineScope()
 
     Box(modifier = modifier) {
         TerminalCanvas(
@@ -241,11 +253,32 @@ internal fun TerminalViewport(
                 requestInputFocus()
             },
             onPrimaryClick = vm::onPrimaryMouseClick,
+            onSecondaryClick = { position, forceLocalMenu ->
+                mouseScope.launch {
+                    if (forceLocalMenu || !vm.onSecondaryMouseClick(position.x, position.y)) {
+                        contextMenuPosition = position
+                    }
+                }
+            },
             onAppSelectionDrag = vm::onAppSelectionDrag,
             onScroll = vm::onScroll,
             onFontSizeChange = { sizeSp -> ui.terminalFontSizeSp = sizeSp },
             onSelectionChanged = { state -> ui.selectionState = state },
         )
+
+        contextMenuPosition?.let { position ->
+            TerminalMouseMenu(
+                position = position,
+                canCopy = ui.selectionState?.text?.isNotEmpty() == true,
+                canPaste = hasClipboardText,
+                onCopy = onCopySelection,
+                onPaste = onPaste,
+                onDismiss = {
+                    contextMenuPosition = null
+                    requestInputFocus()
+                },
+            )
+        }
 
         TerminalStatusBadges(
             // A released tab reattaching keeps its last screen; say it is catching up.
@@ -275,6 +308,12 @@ internal fun TerminalViewport(
             inputViewRef = inputViewRef,
             inputMethodManager = inputMethodManager,
             disableAutocorrect = disableAutocorrect,
+            onFontZoom = { step ->
+                ui.terminalFontSizeSp = (ui.terminalFontSizeSp + step).coerceIn(
+                    SettingsRepository.MIN_TERMINAL_FONT_SIZE,
+                    SettingsRepository.MAX_TERMINAL_FONT_SIZE,
+                )
+            },
             onText = { text ->
                 if (!chuchuKeys.handleText(text)) {
                     vm.dispatchTextWithModifierState(text, modifierState)
@@ -428,6 +467,66 @@ internal fun ChuchuPrefixHints(
                         color = colors.textSecondary,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TerminalMouseMenu(
+    position: Offset,
+    canCopy: Boolean,
+    canPaste: Boolean,
+    onCopy: () -> Unit,
+    onPaste: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = ChuColors.current
+    val typography = ChuTypography.current
+    val positionProvider = remember(position) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize,
+            ): IntOffset = IntOffset(
+                (anchorBounds.left + position.x.roundToInt()).coerceIn(
+                    0, (windowSize.width - popupContentSize.width).coerceAtLeast(0),
+                ),
+                (anchorBounds.top + position.y.roundToInt()).coerceIn(
+                    0, (windowSize.height - popupContentSize.height).coerceAtLeast(0),
+                ),
+            )
+        }
+    }
+    Popup(
+        popupPositionProvider = positionProvider,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true),
+    ) {
+        Column(Modifier.width(140.dp).background(colors.background).border(1.dp, colors.border).padding(4.dp)) {
+            ChuButton(
+                onClick = {
+                    onCopy()
+                    onDismiss()
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = canCopy,
+                variant = ChuButtonVariant.Ghost,
+            ) {
+                ChuText(stringResource(R.string.action_copy), style = typography.label)
+            }
+            ChuButton(
+                onClick = {
+                    onPaste()
+                    onDismiss()
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = canPaste,
+                variant = ChuButtonVariant.Ghost,
+            ) {
+                ChuText(stringResource(R.string.action_paste), style = typography.label)
             }
         }
     }

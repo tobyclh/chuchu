@@ -759,6 +759,9 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         sendPrimaryMouseEvent(TerminalMouseAction.Release, x, y, anyButtonPressed = false, trackLastCell = false)
     }
 
+    suspend fun onSecondaryMouseClick(x: Float, y: Float): Boolean =
+        sessionRepository.sendSecondaryMouseClick(x, y)
+
     fun onAppSelectionDrag(action: Int, x: Float, y: Float) {
         sendPrimaryMouseEvent(
             action = action,

@@ -39,6 +39,7 @@ import kotlinx.coroutines.ExecutorCoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -422,6 +423,25 @@ class TerminalSessionEngine(
             } catch (_: Exception) {}
         }
     }
+
+    suspend fun sendSecondaryMouseClick(x: Float, y: Float): Boolean =
+        withContext(dispatcher) {
+            if (handle == 0L) return@withContext false
+            val press = bridge.nativeEncodeMouse(
+                handle, TerminalMouseAction.Press, TerminalMouseButton.Right, 0, x, y, false, false,
+            )
+            if (press == null || press.isEmpty()) return@withContext false
+            val release = bridge.nativeEncodeMouse(
+                handle, TerminalMouseAction.Release, TerminalMouseButton.Right, 0, x, y, false, false,
+            )
+            try {
+                writeRemote(press)
+                if (release != null && release.isNotEmpty()) writeRemote(release)
+            } catch (_: Exception) {
+                currentCoroutineContext().ensureActive()
+            }
+            true
+        }
 
     fun resize(
         newCols: Int,

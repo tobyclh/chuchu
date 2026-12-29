@@ -8,4 +8,5 @@ object TerminalMouseAction {
 
 object TerminalMouseButton {
     const val Left = 1
+    const val Right = 2
 }

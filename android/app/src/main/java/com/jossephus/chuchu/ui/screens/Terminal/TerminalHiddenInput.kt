@@ -19,11 +19,13 @@ internal fun TerminalHiddenInput(
     inputViewRef: MutableState<TerminalInputView?>,
     inputMethodManager: InputMethodManager?,
     disableAutocorrect: Boolean,
+    onFontZoom: (Int) -> Unit,
     onText: (String) -> Unit,
     onKey: (key: Int, codepoint: Int, mods: Int, action: Int, charCode: Int) -> Unit,
     onFocusChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val currentOnFontZoom = rememberUpdatedState(onFontZoom)
     val currentOnText = rememberUpdatedState(onText)
     val currentOnKey = rememberUpdatedState(onKey)
     val currentOnFocusChanged = rememberUpdatedState(onFocusChanged)
@@ -32,6 +34,7 @@ internal fun TerminalHiddenInput(
         factory = { viewContext ->
             TerminalInputView(viewContext)
                 .apply {
+                    this.onFontZoom = { step -> currentOnFontZoom.value(step) }
                     onTerminalText = { text -> currentOnText.value(text) }
                     onTerminalKey = { key, codepoint, mods, action, charCode ->
                         currentOnKey.value(key, codepoint, mods, action, charCode)

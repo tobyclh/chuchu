@@ -14,6 +14,7 @@ import android.view.ViewConfiguration
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,6 +31,10 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -70,6 +75,7 @@ fun TerminalCanvas(
         { _, _, _, _, _, _ -> },
     onTap: () -> Unit = {},
     onPrimaryClick: (x: Float, y: Float) -> Unit = { _, _ -> },
+    onSecondaryClick: (Offset, forceLocalMenu: Boolean) -> Unit = { _, _ -> },
     onAppSelectionDrag: (action: Int, x: Float, y: Float) -> Unit = { _, _, _ -> },
     onScroll: (delta: Int, x: Float, y: Float) -> Unit = { _, _, _ -> },
     minFontSizeSp: Float = 1f,
@@ -198,6 +204,7 @@ fun TerminalCanvas(
     val currentOnSelectionChange = rememberUpdatedState(onSelectionChange)
     val currentOnTap = rememberUpdatedState(onTap)
     val currentOnPrimaryClick = rememberUpdatedState(onPrimaryClick)
+    val currentOnSecondaryClick = rememberUpdatedState(onSecondaryClick)
     val currentOnAppSelectionDrag = rememberUpdatedState(onAppSelectionDrag)
     val currentOnScroll = rememberUpdatedState(onScroll)
     val currentOnFontSizeChange = rememberUpdatedState(onFontSizeChange)
@@ -295,8 +302,30 @@ fun TerminalCanvas(
                 baseModifier
             } else {
                 baseModifier.pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            if (event.type != PointerEventType.Scroll) continue
+                            val pointer = event.changes.firstOrNull { !it.isConsumed && it.scrollDelta.y != 0f }
+                                ?: continue
+                            val lines = if (pointer.scrollDelta.y > 0f) 3 else -3
+                            scrollDeltaChannel.trySend(TerminalScrollDelta(lines, pointer.position.x, pointer.position.y))
+                            pointer.consume()
+                        }
+                    }
+                }.pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        if (down.type == PointerType.Mouse && currentEvent.buttons.isSecondaryPressed) {
+                            val forceLocalMenu = currentEvent.keyboardModifiers.isShiftPressed
+                            down.consume()
+                            val up = waitForUpOrCancellation()
+                            if (up != null) {
+                                up.consume()
+                                currentOnSecondaryClick.value(up.position, forceLocalMenu)
+                            }
+                            return@awaitEachGesture
+                        }
                         fun toSnapshotSpace(position: Offset, s: TerminalSnapshot): Offset {
                             if (!currentFitSnapshotToCanvas.value) return position
                             val cols = max(s.cols, 1)
@@ -310,6 +339,8 @@ fun TerminalCanvas(
                             val offsetY = ((canvasSize.height - (contentHeight * scale)) * 0.5f).coerceAtLeast(0f)
                             return Offset((position.x - offsetX) / scale, (position.y - offsetY) / scale)
                         }
+                        val mouse = down.type == PointerType.Mouse
+                        val forceLocalSelection = currentEvent.keyboardModifiers.isShiftPressed
                         var dragRemainder = 0f
                         var startPinchDistance: Float? = null
                         var anchorFontSp = 0f
@@ -330,7 +361,7 @@ fun TerminalCanvas(
                                 val timeoutMs = (longPressDeadline - lastEventUptime).coerceAtLeast(1L)
                                 val inAutoScrollZone = dragMode == DragMode.ClientSelectionDrag && autoScrollDir != 0
                                 val event = when {
-                                    dragMode == DragMode.None && !didScroll && !didPinch && !didDragGesture ->
+                                    !mouse && dragMode == DragMode.None && !didScroll && !didPinch && !didDragGesture ->
                                         withTimeoutOrNull(timeoutMs) { awaitPointerEvent() }
                                     inAutoScrollZone ->
                                         withTimeoutOrNull(autoScrollIntervalMs) { awaitPointerEvent() }
@@ -480,6 +511,28 @@ fun TerminalCanvas(
                                     currentCellWidth.value,
                                     currentCellHeight.value,
                                 )
+                                if (mouse && dragMode == DragMode.None) {
+                                    val anchorCell = s.cellAt(
+                                        downPos.x,
+                                        downPos.y,
+                                        currentCellWidth.value,
+                                        currentCellHeight.value,
+                                    )
+                                    if (anchorCell != null && selectedCell != null && anchorCell != selectedCell) {
+                                        didDragGesture = true
+                                        if (s.appHandlesSelectionDrag && !forceLocalSelection) {
+                                            currentOnAppSelectionDrag.value(TerminalMouseAction.Press, downPos.x, downPos.y)
+                                            dragMode = DragMode.AppMouseDrag
+                                        } else {
+                                            currentOnSelectionChange.value(TerminalSelection(anchorCell, selectedCell))
+                                            dragMode = DragMode.ClientSelectionDrag
+                                            change.consume()
+                                            continue
+                                        }
+                                    } else {
+                                        continue
+                                    }
+                                }
                                 if (dragMode == DragMode.AppMouseDrag) {
                                     lastPointerPos = change.position
                                     autoScrollDir = 0
@@ -492,11 +545,16 @@ fun TerminalCanvas(
                                 }
                                 if (dragMode == DragMode.ClientSelectionDrag && selectedCell != null) {
                                     lastPointerPos = change.position
-                                    updateSelectionDrag(
-                                        existing = currentSelectionState.value,
-                                        selectedCell = selectedCell,
-                                        onSelectionChange = currentOnSelectionChange.value,
-                                    )
+                                    val selection = currentSelectionState.value
+                                    if (mouse && selection != null) {
+                                        currentOnSelectionChange.value(TerminalSelection(selection.anchorIndex, selectedCell))
+                                    } else {
+                                        updateSelectionDrag(
+                                            existing = selection,
+                                            selectedCell = selectedCell,
+                                            onSelectionChange = currentOnSelectionChange.value,
+                                        )
+                                    }
                                     autoScrollDir = when {
                                         change.position.y < currentAutoScrollEdgeZonePx.value -> -1
                                         change.position.y > canvasSize.height - currentAutoScrollEdgeZonePx.value -> 1

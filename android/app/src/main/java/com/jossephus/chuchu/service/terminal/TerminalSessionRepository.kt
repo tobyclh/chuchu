@@ -764,6 +764,9 @@ class TerminalSessionRepository private constructor(application: Application) {
         activeEngine()?.sendMouseEvent(action, button, mods, x, y, anyButtonPressed, trackLastCell)
     }
 
+    suspend fun sendSecondaryMouseClick(x: Float, y: Float): Boolean =
+        activeEngine()?.sendSecondaryMouseClick(x, y) ?: false
+
     fun setColorScheme(isDark: Boolean) {
         _tabs.value.forEach { it.engine.setColorScheme(isDark) }
     }

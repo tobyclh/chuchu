@@ -39,6 +39,9 @@ class TerminalInputView(context: Context) : EditText(context) {
         private val CARET_PAD = "\n".repeat(CARET_PAD_CHARS * 2)
     }
 
+    var onFontZoom: ((Int) -> Unit)? = null
+    private val zoomKeysDown = mutableSetOf<Int>()
+
     var onTerminalText: ((String) -> Unit)? = null
     var onTerminalKey: ((Int, Int, Int, Int, Int) -> Unit)? = null
 
@@ -176,6 +179,19 @@ class TerminalInputView(context: Context) : EditText(context) {
     override fun onCheckIsTextEditor(): Boolean = true
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val zoom = onFontZoom
+        if (zoom != null && event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed) {
+            val step = when (keyCode) {
+                KeyEvent.KEYCODE_EQUALS, KeyEvent.KEYCODE_PLUS, KeyEvent.KEYCODE_NUMPAD_ADD -> 1
+                KeyEvent.KEYCODE_MINUS, KeyEvent.KEYCODE_NUMPAD_SUBTRACT -> -1
+                else -> 0
+            }
+            if (step != 0) {
+                zoomKeysDown.add(keyCode)
+                zoom(step)
+                return true
+            }
+        }
         logInput(
             "onKeyDown keyCode=$keyCode unicode=${event.unicodeChar} meta=${event.metaState} flags=${event.flags}",
         )
@@ -202,6 +218,7 @@ class TerminalInputView(context: Context) : EditText(context) {
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (zoomKeysDown.remove(keyCode)) return true
         logInput("onKeyUp keyCode=$keyCode flags=${event.flags}")
         val ghosttyAction = GhosttyKeyAction.fromAndroid(event.action, event.repeatCount)
         val mapped = KeyMapper.map(keyCode, event.unicodeChar, event.metaState)

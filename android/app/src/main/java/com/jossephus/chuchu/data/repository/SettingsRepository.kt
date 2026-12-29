@@ -70,7 +70,7 @@ class SettingsRepository(context: Context) {
     private val _remoteClipboardWriteEnabled =
         MutableStateFlow(prefs.getBoolean(KEY_REMOTE_CLIPBOARD_WRITE_ENABLED, false))
     val remoteClipboardWriteEnabled: StateFlow<Boolean> = _remoteClipboardWriteEnabled.asStateFlow()
-    private val _disableAutocorrect = MutableStateFlow(prefs.getBoolean(KEY_DISABLE_AUTOCORRECT, false))
+    private val _disableAutocorrect = MutableStateFlow(prefs.getBoolean(KEY_DISABLE_AUTOCORRECT, true))
     val disableAutocorrect: StateFlow<Boolean> = _disableAutocorrect.asStateFlow()
 
     private val _terminalTabMode = MutableStateFlow(
