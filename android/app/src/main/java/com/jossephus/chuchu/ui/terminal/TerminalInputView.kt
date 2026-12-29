@@ -7,6 +7,7 @@ import android.text.Editable
 import android.text.InputType
 import android.text.Selection
 import android.util.Log
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
@@ -42,6 +43,7 @@ class TerminalInputView(context: Context) : EditText(context) {
     var onClipboardPaste: (() -> Unit)? = null
     var onFontZoom: ((Int) -> Unit)? = null
     private val shortcutKeysDown = mutableSetOf<Int>()
+    private val preImeEnterKeysDown = mutableSetOf<Int>()
 
     var onTerminalText: ((String) -> Unit)? = null
     var onTerminalKey: ((Int, Int, Int, Int, Int) -> Unit)? = null
@@ -204,8 +206,29 @@ class TerminalInputView(context: Context) : EditText(context) {
         return true
     }
 
-    override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean =
-        handleEditingShortcut(event) || super.onKeyPreIme(keyCode, event)
+    override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+            if (event.action == KeyEvent.ACTION_UP && keyCode in preImeEnterKeysDown) {
+                return onKeyUp(keyCode, event)
+            }
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (event.repeatCount == 0) {
+                    preImeEnterKeysDown.remove(keyCode)
+                    // Once the IME has committed its text, physical Enter belongs to
+                    // the terminal even if the keyboard UI is still open.
+                    if (event.hasNoModifiers() &&
+                        event.isFromSource(InputDevice.SOURCE_KEYBOARD) &&
+                        event.flags and KeyEvent.FLAG_SOFT_KEYBOARD == 0 &&
+                        activeInputConnection?.hasComposingText() != true
+                    ) {
+                        preImeEnterKeysDown.add(keyCode)
+                    }
+                }
+                if (keyCode in preImeEnterKeysDown) return onKeyDown(keyCode, event)
+            }
+        }
+        return handleEditingShortcut(event) || super.onKeyPreIme(keyCode, event)
+    }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (handleEditingShortcut(event)) return true
@@ -248,6 +271,7 @@ class TerminalInputView(context: Context) : EditText(context) {
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        preImeEnterKeysDown.remove(keyCode)
         if (shortcutKeysDown.remove(keyCode)) return true
         logInput("onKeyUp keyCode=$keyCode flags=${event.flags}")
         val ghosttyAction = GhosttyKeyAction.fromAndroid(event.action, event.repeatCount)
@@ -372,6 +396,12 @@ class TerminalInputView(context: Context) : EditText(context) {
         fun armSuppression() {
             logConn("armSuppression -> clearImeBuffer")
             clearImeBuffer(restart = false)
+        }
+
+        fun hasComposingText(): Boolean {
+            val editable = getEditable()
+            val start = BaseInputConnection.getComposingSpanStart(editable)
+            return start >= 0 && BaseInputConnection.getComposingSpanEnd(editable) > start
         }
 
         fun invalidateImeMirror(restartIme: Boolean = false) {
