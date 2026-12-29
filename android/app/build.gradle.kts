@@ -20,7 +20,8 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.jossephus.chuchu"
+        applicationId = "com.jossephus.chuchu.kit"
+        resValue("string", "kit_app_name", "Chuchu")
         minSdk = 24
         targetSdk = 36
 
