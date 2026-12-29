@@ -12,6 +12,7 @@ import com.jossephus.chuchu.service.mosh.MoshEventType
 import com.jossephus.chuchu.service.mosh.MoshReconnectPolicy
 import com.jossephus.chuchu.service.mosh.MoshState
 import com.jossephus.chuchu.service.mosh.NativeMoshService
+import com.jossephus.chuchu.service.tailnet.looksLikeTailnetHost
 import com.jossephus.chuchu.plugin.Registry
 import com.jossephus.chuchu.plugin.api.MultiplexerProvider
 import com.jossephus.chuchu.plugin.api.ProgramStatus
@@ -28,7 +29,9 @@ import com.jossephus.chuchu.service.multiplexer.MultiplexerSessionAllocator
 import com.jossephus.chuchu.service.ssh.HostKeyCheck
 import com.jossephus.chuchu.service.ssh.HostKeyStore
 import com.jossephus.chuchu.service.ssh.NativeSshService
+import com.jossephus.chuchu.service.ssh.SocketDialer
 import com.jossephus.chuchu.service.ssh.SshJumpHost
+import com.jossephus.chuchu.service.ssh.SshServerBanner
 import com.jossephus.chuchu.service.ssh.TailscaleStatusChecker
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CancellationException
@@ -88,6 +91,7 @@ class TerminalSessionEngine(
     private val tailscaleStatusChecker: TailscaleStatusChecker,
     private val multiplexers: Registry<MultiplexerProvider>,
     private val transports: Registry<TransportProvider>,
+    private val dialer: SocketDialer,
     private val onHostKeyVerificationRequired: ((HostKeyPrompt, ByteArray) -> Unit)? = null,
 ) {
     private data class ConnectionParams(
@@ -118,7 +122,7 @@ class TerminalSessionEngine(
 
     private val bridge = GhosttyBridge()
     private val moshContact = MoshContactTracker()
-    private val nativeSsh = NativeSshService(hostKeyPolicy = ::verifyHostKey)
+    private val nativeSsh = NativeSshService(hostKeyPolicy = ::verifyHostKey, dialer = dialer)
     private val moshService = NativeMoshService()
     private var pluginConnection: TransportConnection? = null
     private var pluginProvider: TransportProvider? = null
@@ -1073,10 +1077,13 @@ class TerminalSessionEngine(
             jumpHost = params.jumpHost,
         )
         val startupCommand = multiplexerStartupCommand(params)?.trim().orEmpty()
-        if (startupCommand.isNotEmpty()) {
-            nativeSsh.openExecPty(startupCommand, cols, rows, ptyWidthPx(), ptyHeightPx())
-        } else {
+        if (startupCommand.isEmpty()) {
             nativeSsh.openShell(cols, rows, ptyWidthPx(), ptyHeightPx())
+        } else if (SshServerBanner.isWindowsOpenSsh(nativeSsh.serverBanner())) {
+            nativeSsh.openShell(cols, rows, ptyWidthPx(), ptyHeightPx())
+            nativeSsh.write("$startupCommand\r".toByteArray(Charsets.UTF_8))
+        } else {
+            nativeSsh.openExecPty(startupCommand, cols, rows, ptyWidthPx(), ptyHeightPx())
         }
     }
 
@@ -1084,17 +1091,29 @@ class TerminalSessionEngine(
         Log.d("TerminalSession", "MOSH: Phase 1 — SSH bootstrap start")
         moshContact.reset()
         check(nativeSsh.isAvailable()) { "Native SSH unavailable for mosh bootstrap" }
-        nativeSsh.connect(
-            host = params.host,
-            port = params.port,
-            username = username,
-            authMethod = params.authMethod,
-            password = if (params.authMethod == AuthMethod.Password) params.password else "",
-            publicKeyOpenSsh = params.publicKeyOpenSsh,
-            privateKeyPem = params.privateKeyPem,
-            keyPassphrase = params.keyPassphrase,
-            ipv4Only = true,
-        )
+        // Mosh's UDP goes straight to the host, so its SSH bootstrap must too: the built-in
+        // tailnet only relays TCP, and a relayed socket has no peer IP for the UDP endpoint.
+        try {
+            nativeSsh.connect(
+                host = params.host,
+                port = params.port,
+                username = username,
+                authMethod = params.authMethod,
+                password = if (params.authMethod == AuthMethod.Password) params.password else "",
+                publicKeyOpenSsh = params.publicKeyOpenSsh,
+                privateKeyPem = params.privateKeyPem,
+                keyPassphrase = params.keyPassphrase,
+                ipv4Only = true,
+                direct = true,
+            )
+        } catch (err: IllegalStateException) {
+            if (!looksLikeTailnetHost(params.host)) throw err
+            throw IllegalStateException(
+                "${err.message}. Mosh connects directly and can't use the built-in tailnet; " +
+                    "use SSH for this server, or turn on the Tailscale app.",
+                err,
+            )
+        }
         val endpointHost =
             try {
                 MoshEndpointAddress.fromSshPeer(params.host, nativeSsh.peerAddress())
@@ -1225,7 +1244,7 @@ class TerminalSessionEngine(
         command: String,
         timeoutMs: Long = 20_000,
     ): MultiplexerCommandResult {
-        val ssh = NativeSshService(hostKeyPolicy = ::verifyHostKey)
+        val ssh = NativeSshService(hostKeyPolicy = ::verifyHostKey, dialer = dialer)
         ssh.use { service ->
             service.connect(
                 host = params.host,

@@ -130,7 +130,7 @@ fun ApplicationNavController() {
                     val hostRequiresAuth = host?.requireAuthOnConnect == true
                     val mustVerify = requireAuthOnConnect || hostRequiresAuth
                     val route =
-                        if (host != null && host.opensSessionBrowser(sessionPickerStyle, PluginManager.instance)) "sessions/$id" else "terminal/$id"
+                        if (host != null && host.opensSessionBrowser(sessionPickerStyle, PluginManager.getInstance(context))) "sessions/$id" else "terminal/$id"
                     if (!mustVerify) {
                         navController.navigate(route)
                     } else {
@@ -165,6 +165,8 @@ fun ApplicationNavController() {
                 settingsRepo.accessoryBarSingleRow.collectAsStateWithLifecycle()
             val accessoryBarOnlyWithKeyboard by
                 settingsRepo.accessoryBarOnlyWithKeyboard.collectAsStateWithLifecycle()
+            val accessoryOneShotModifiers by
+                settingsRepo.accessoryOneShotModifiers.collectAsStateWithLifecycle()
             val customKeyGroups by
                 settingsRepo.terminalCustomKeyGroups.collectAsStateWithLifecycle()
             val showCustomActionsFab by
@@ -196,6 +198,7 @@ fun ApplicationNavController() {
                 currentAccessoryLayoutIds = accessoryLayoutIds,
                 accessoryBarSingleRow = accessoryBarSingleRow,
                 accessoryBarOnlyWithKeyboard = accessoryBarOnlyWithKeyboard,
+                accessoryOneShotModifiers = accessoryOneShotModifiers,
                 currentTerminalCustomKeyGroups = customKeyGroups,
                 showCustomActionsFab = showCustomActionsFab,
                 onShowCustomActionsFabChanged = settingsRepo::setShowCustomActionsFab,
@@ -222,6 +225,7 @@ fun ApplicationNavController() {
                 onAccessoryLayoutChanged = settingsRepo::setAccessoryLayoutIds,
                 onAccessoryBarSingleRowChanged = settingsRepo::setAccessoryBarSingleRow,
                 onAccessoryBarOnlyWithKeyboardChanged = settingsRepo::setAccessoryBarOnlyWithKeyboard,
+                onAccessoryOneShotModifiersChanged = settingsRepo::setAccessoryOneShotModifiers,
                 currentTerminalFontSize = terminalFontSize,
                 onTerminalFontSizeChanged = settingsRepo::setTerminalFontSize,
                 onTerminalCustomActionsChanged = settingsRepo::setTerminalCustomKeyGroups,
