@@ -248,8 +248,27 @@ internal fun TerminalSnapshot.webLinkAt(cellIndex: Int): String? {
         }
     }
     val match = webLink.findAll(row).firstOrNull { clickedOffset in it.range } ?: return null
-    val url = match.value.trimEnd('.', ',', ';', ':', '!', '?')
-    if (clickedOffset >= match.range.first + url.length) return null
+    val urlEnd = match.value.webLinkEnd()
+    if (clickedOffset >= match.range.first + urlEnd) return null
+    val url = match.value.substring(0, urlEnd)
     val uri = android.net.Uri.parse(url)
     return url.takeIf { !uri.host.isNullOrEmpty() }
+}
+
+private fun String.webLinkEnd(): Int {
+    var openParens = 0
+    var end = 0
+    for ((index, char) in withIndex()) {
+        // Keep matched parentheses in URL paths and discard trailing prose punctuation.
+        when (char) {
+            '(' -> openParens++
+            ')' -> {
+                if (openParens == 0) continue
+                openParens--
+            }
+            '.', ',', ';', ':', '!', '?' -> continue
+        }
+        end = index + 1
+    }
+    return end
 }

@@ -19,12 +19,14 @@ internal fun TerminalHiddenInput(
     inputViewRef: MutableState<TerminalInputView?>,
     inputMethodManager: InputMethodManager?,
     disableAutocorrect: Boolean,
+    onPaste: () -> Unit,
     onFontZoom: (Int) -> Unit,
     onText: (String) -> Unit,
     onKey: (key: Int, codepoint: Int, mods: Int, action: Int, charCode: Int) -> Unit,
     onFocusChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val currentOnPaste = rememberUpdatedState(onPaste)
     val currentOnFontZoom = rememberUpdatedState(onFontZoom)
     val currentOnText = rememberUpdatedState(onText)
     val currentOnKey = rememberUpdatedState(onKey)
@@ -34,6 +36,7 @@ internal fun TerminalHiddenInput(
         factory = { viewContext ->
             TerminalInputView(viewContext)
                 .apply {
+                    onClipboardPaste = { currentOnPaste.value() }
                     this.onFontZoom = { step -> currentOnFontZoom.value(step) }
                     onTerminalText = { text -> currentOnText.value(text) }
                     onTerminalKey = { key, codepoint, mods, action, charCode ->

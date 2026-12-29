@@ -39,8 +39,9 @@ class TerminalInputView(context: Context) : EditText(context) {
         private val CARET_PAD = "\n".repeat(CARET_PAD_CHARS * 2)
     }
 
+    var onClipboardPaste: (() -> Unit)? = null
     var onFontZoom: ((Int) -> Unit)? = null
-    private val zoomKeysDown = mutableSetOf<Int>()
+    private val shortcutKeysDown = mutableSetOf<Int>()
 
     var onTerminalText: ((String) -> Unit)? = null
     var onTerminalKey: ((Int, Int, Int, Int, Int) -> Unit)? = null
@@ -179,6 +180,14 @@ class TerminalInputView(context: Context) : EditText(context) {
     override fun onCheckIsTextEditor(): Boolean = true
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val paste = onClipboardPaste
+        if (keyCode == KeyEvent.KEYCODE_V && event.isCtrlPressed &&
+            !event.isAltPressed && !event.isMetaPressed && paste != null
+        ) {
+            if (shortcutKeysDown.add(keyCode)) paste()
+            return true
+        }
+        if (keyCode == KeyEvent.KEYCODE_V && keyCode in shortcutKeysDown) return true
         val zoom = onFontZoom
         if (zoom != null && event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed) {
             val step = when (keyCode) {
@@ -187,7 +196,7 @@ class TerminalInputView(context: Context) : EditText(context) {
                 else -> 0
             }
             if (step != 0) {
-                zoomKeysDown.add(keyCode)
+                shortcutKeysDown.add(keyCode)
                 zoom(step)
                 return true
             }
@@ -218,7 +227,7 @@ class TerminalInputView(context: Context) : EditText(context) {
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        if (zoomKeysDown.remove(keyCode)) return true
+        if (shortcutKeysDown.remove(keyCode)) return true
         logInput("onKeyUp keyCode=$keyCode flags=${event.flags}")
         val ghosttyAction = GhosttyKeyAction.fromAndroid(event.action, event.repeatCount)
         val mapped = KeyMapper.map(keyCode, event.unicodeChar, event.metaState)

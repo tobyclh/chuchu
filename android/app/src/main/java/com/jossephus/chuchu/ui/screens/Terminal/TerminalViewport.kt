@@ -321,6 +321,7 @@ internal fun TerminalViewport(
             inputViewRef = inputViewRef,
             inputMethodManager = inputMethodManager,
             disableAutocorrect = disableAutocorrect,
+            onPaste = onPaste,
             onFontZoom = { step ->
                 ui.terminalFontSizeSp = (ui.terminalFontSizeSp + step).coerceIn(
                     SettingsRepository.MIN_TERMINAL_FONT_SIZE,
