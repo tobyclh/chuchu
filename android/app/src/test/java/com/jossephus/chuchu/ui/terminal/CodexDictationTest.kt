@@ -17,6 +17,16 @@ class CodexDictationTest {
         assertFalse(hints.terms.contains("The"))
     }
 
+    @Test fun queuedInputIsNotAnAgentReply() {
+        for (heading in listOf("• Messages to be submitted after next tool call",
+            "  Message to be submitted after the next tool call", "• Messages to be submitted")) {
+            val hints = codexDictation(listOf("• Try Qwen again.", heading, "  after next tool call",
+                "• Unsent ProjectName.", "  with DraftName.", "› Now typing"), null, "repo")!!
+            assertEquals(listOf("Try Qwen again."), hints.phrases)
+            assertFalse(hints.terms.any { it in listOf("Messages", "ProjectName", "DraftName") })
+        }
+    }
+
     @Test fun shellAndCredentialsAreExcluded() {
         assertNull(codexDictation(listOf("• Some prose.", "user $ "), "shell", "repo"))
         assertNull(codexDictation(listOf("• Password is hidden.", "› "), null, null))

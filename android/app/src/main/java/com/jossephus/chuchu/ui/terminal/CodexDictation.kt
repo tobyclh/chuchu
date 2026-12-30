@@ -30,6 +30,9 @@ internal fun TerminalSnapshot.codexDictation(title: String?, pwd: String?,
 }
 
 private val identifier = Regex("""[A-Za-z][A-Za-z0-9_+#.-]{1,31}""")
+// Codex draws its queued messages as bullets between the transcript and the
+// editor. Stop at the heading, before collecting either terms or excerpts.
+private val queued = Regex("""(?i)^messages? to be submitted(?:\s|$)""")
 private val tools = Regex("""^(Explored|Edited|Ran|Working|Running|Context compacted|Updated Plan|Called|Searching|Reconnecting|Waiting)\b""")
 private val unsafe = Regex("""(?i)https?://|www\.|[/@<>=`{}|\\]|\d{4}|\b(?:password|passcode|secret|token|otp|bearer)\b|\S{33}""")
 private val spellings = listOf("Chuchu", "Herdr", "Spinny", "Hex", "Qwen", "Matrix", "SchildiChat", "S10U", "X17U",
@@ -51,6 +54,7 @@ internal fun codexDictation(lines: List<String>, title: String?, project: String
         val text = line.trim()
         val start = text.startsWith("• ")
         val body = text.removePrefix("• ").trim()
+        if (queued.containsMatchIn(body)) break
         if ((!start && (!continuing || !line.startsWith("  "))) || text.isBlank() || text.startsWith("▸") ||
             tools.containsMatchIn(body) || unsafe.containsMatchIn(body)) {
             continuing = false
