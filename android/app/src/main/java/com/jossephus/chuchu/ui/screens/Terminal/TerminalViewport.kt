@@ -21,6 +21,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import com.jossephus.chuchu.ui.terminal.codexDictation
+import com.jossephus.chuchu.ui.terminal.ProjectVocabulary
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
@@ -232,9 +236,36 @@ internal fun TerminalViewport(
     // Read here rather than by the screen, so a new frame of output recomposes only the viewport.
     val liveState by vm.sessionState.collectAsStateWithLifecycle()
     val snapshot = liveState.snapshot ?: return
+    val sourceTab by vm.activeTab.collectAsStateWithLifecycle()
+    val source = sourceTab
+    var vocabulary by remember(source, liveState.status, liveState.handle) { mutableStateOf(ProjectVocabulary.empty) }
+    val context = LocalContext.current
+    LaunchedEffect(source, liveState.status, liveState.handle) {
+        if (source == null || liveState.status != SessionStatus.Connected || !source.spec.transport.supportsSftp) return@LaunchedEffect
+        val ime = android.provider.Settings.Secure.getString(context.contentResolver,
+            android.provider.Settings.Secure.DEFAULT_INPUT_METHOD)
+        if (ime?.substringBefore('/') != "ly.anoma.hex.holiday") return@LaunchedEffect
+        // Never block a microphone request or construct a remote path from terminal text.
+        while (source === vm.activeTab.value) {
+            val state = source.sessionState.value
+            if (state.status != SessionStatus.Connected) break
+            if (state.snapshot?.codexDictation(state.title, state.pwd)?.projectPath == null) {
+                delay(2000)
+                continue
+            }
+            vocabulary = try {
+                ProjectVocabulary.parse(source.engine.sftpReadFile(ProjectVocabulary.index, 65536))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                ProjectVocabulary.empty
+            }
+            android.util.Log.d("HerdrDictation", "Loaded projects=${vocabulary.size}")
+            delay(60000)
+        }
+    }
     var contextMenuPosition by remember(sessionState.handle) { mutableStateOf<Offset?>(null) }
     val mouseScope = rememberCoroutineScope()
-    val context = LocalContext.current
 
     Box(modifier = modifier) {
         TerminalCanvas(
@@ -321,6 +352,14 @@ internal fun TerminalViewport(
         }
 
         TerminalHiddenInput(
+            contextForDictation = context@{
+                if (ui.showTabSheet || ui.showGlobalTabManager) return@context null
+                val tab = vm.activeTab.value ?: return@context null
+                val state = tab.sessionState.value
+                if (tab.id != vm.activeTabId.value || state.status != SessionStatus.Connected) return@context null
+                val dictionary = if (source === tab && state.handle == liveState.handle) vocabulary else ProjectVocabulary.empty
+                state.snapshot?.codexDictation(state.title, state.pwd, dictionary)
+            },
             inputViewRef = inputViewRef,
             inputMethodManager = inputMethodManager,
             disableAutocorrect = disableAutocorrect,

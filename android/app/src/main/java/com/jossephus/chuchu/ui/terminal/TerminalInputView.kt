@@ -2,6 +2,7 @@ package com.jossephus.chuchu.ui.terminal
 
 import android.content.Context
 import android.os.Build
+import android.os.Bundle
 import android.os.SystemClock
 import android.text.Editable
 import android.text.InputType
@@ -67,6 +68,7 @@ class TerminalInputView(context: Context) : EditText(context) {
     private var suppressionDeadlineUptimeMs = 0L
 
     /** Active input connection, used for IME mirror resets. */
+    internal var dictationContext: (() -> CodexDictation?)? = null
     private var activeInputConnection: TerminalInputConnection? = null
 
     /** Cached InputMethodManager for IME restarts. */
@@ -219,6 +221,7 @@ class TerminalInputView(context: Context) : EditText(context) {
                     if (event.hasNoModifiers() &&
                         event.isFromSource(InputDevice.SOURCE_KEYBOARD) &&
                         event.flags and KeyEvent.FLAG_SOFT_KEYBOARD == 0 &&
+                        activeInputConnection?.dictating != true &&
                         activeInputConnection?.hasComposingText() != true
                     ) {
                         preImeEnterKeysDown.add(keyCode)
@@ -302,6 +305,7 @@ class TerminalInputView(context: Context) : EditText(context) {
         outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or
             EditorInfo.IME_FLAG_NO_FULLSCREEN or
             EditorInfo.IME_ACTION_NONE
+        outAttrs.extras = (outAttrs.extras ?: Bundle()).apply { putBoolean("ly.anoma.hex.DICTATION_CONTEXT", true) }
         outAttrs.inputType = terminalImeInputType(disableAutocorrect)
         outAttrs.initialSelStart = CARET_PAD_CHARS + selectionStart.coerceAtLeast(0)
         outAttrs.initialSelEnd = CARET_PAD_CHARS + selectionEnd.coerceAtLeast(0)
@@ -317,6 +321,34 @@ class TerminalInputView(context: Context) : EditText(context) {
     ) : BaseInputConnection(view, true) {
 
         val connectionId: Int = System.identityHashCode(this)
+
+        // An IME may need Enter even after the user edited a live preview
+        // and the mirror is empty. Scope the opt-in to this connection so
+        // switching keyboards restores the normal pre-IME shortcut.
+        var dictating = false
+            private set
+
+        @Suppress("DEPRECATION")
+        override fun performPrivateCommand(action: String?, data: Bundle?): Boolean {
+            if (action == "ly.anoma.hex.DICTATION_CONTEXT") {
+                if (view.activeInputConnection !== this || !view.hasWindowFocus() || !view.isFocused) return false
+                val reply = data?.getParcelable<android.os.ResultReceiver>("reply") ?: return false
+                val ime = android.provider.Settings.Secure.getString(view.context.contentResolver,
+                    android.provider.Settings.Secure.DEFAULT_INPUT_METHOD)
+                if (ime?.substringBefore('/') != "ly.anoma.hex.holiday") return false
+                val hints = view.dictationContext?.invoke() ?: return false
+                reply.send(1, Bundle().apply {
+                    putStringArrayList("terms", ArrayList(hints.terms))
+                    putStringArrayList("phrases", ArrayList(hints.phrases))
+                })
+                return true
+            }
+            if (action != "com.jossephus.chuchu.DICTATION") {
+                return super.performPrivateCommand(action, data)
+            }
+            dictating = data?.getBoolean("active") == true
+            return true
+        }
 
         private val maxImeBufferChars = 1024
 

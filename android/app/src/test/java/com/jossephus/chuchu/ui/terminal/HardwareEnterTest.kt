@@ -1,5 +1,6 @@
 package com.jossephus.chuchu.ui.terminal
 
+import android.os.Bundle
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
@@ -47,6 +48,38 @@ class HardwareEnterTest {
                 listOf("test phrase", "enter/${GhosttyKeyAction.Press}", "enter/${GhosttyKeyAction.Release}"),
                 output,
             )
+        }
+    }
+
+    @Test
+    fun dictationGetsEnterEvenAfterAnEditAndTheTerminalSendsTheOriginalKeyOnce() {
+        for (code in listOf(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+            val view = TerminalInputView(RuntimeEnvironment.getApplication())
+            val connection = view.onCreateInputConnection(EditorInfo())
+            val output = mutableListOf<String>()
+            val command = "com.jossephus.chuchu.DICTATION"
+            view.onTerminalText = { output.add(it) }
+            view.onTerminalKey = { key, _, _, action, _ ->
+                assertEquals(GhosttyKey.enter, key)
+                output.add("enter/$action")
+            }
+            assertTrue(connection.performPrivateCommand(command, Bundle().apply { putBoolean("active", true) }))
+            connection.setComposingText("draft", 1)
+            connection.finishComposingText()
+            connection.commitText(" edited", 1)
+            val down = enter(keyCode = code)
+            val up = enter(KeyEvent.ACTION_UP, code)
+            assertFalse(view.dispatchKeyEventPreIme(down))
+            assertTrue(connection.performPrivateCommand(command, Bundle().apply { putBoolean("active", false) }))
+            assertTrue(view.onKeyDown(code, down))
+            assertFalse(view.dispatchKeyEventPreIme(up))
+            assertTrue(view.onKeyUp(code, up))
+            assertEquals(listOf("draft", " edited", "enter/${GhosttyKeyAction.Press}", "enter/${GhosttyKeyAction.Release}"), output)
+            assertTrue(view.dispatchKeyEventPreIme(down))
+            assertTrue(view.dispatchKeyEventPreIme(up))
+            connection.performPrivateCommand(command, Bundle().apply { putBoolean("active", true) })
+            view.onCreateInputConnection(EditorInfo())
+            assertTrue(view.dispatchKeyEventPreIme(down))
         }
     }
 

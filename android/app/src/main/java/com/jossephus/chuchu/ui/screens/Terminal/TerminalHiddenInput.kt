@@ -9,6 +9,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.jossephus.chuchu.service.terminal.TabSession
 import com.jossephus.chuchu.ui.screens.Files.ConnectionTab
 import com.jossephus.chuchu.ui.terminal.ChuchuKeyBindings
+import com.jossephus.chuchu.ui.terminal.CodexDictation
 import com.jossephus.chuchu.ui.terminal.GhosttyKeyAction
 import com.jossephus.chuchu.ui.terminal.ModifierState
 import com.jossephus.chuchu.ui.terminal.TerminalInputView
@@ -19,6 +20,7 @@ internal fun TerminalHiddenInput(
     inputViewRef: MutableState<TerminalInputView?>,
     inputMethodManager: InputMethodManager?,
     disableAutocorrect: Boolean,
+    contextForDictation: () -> CodexDictation?,
     onPaste: () -> Unit,
     onFontZoom: (Int) -> Unit,
     onText: (String) -> Unit,
@@ -55,6 +57,7 @@ internal fun TerminalHiddenInput(
             if (inputViewRef.value == null) {
                 inputViewRef.value = view
             }
+            view.dictationContext = contextForDictation
             view.disableAutocorrect = disableAutocorrect
         },
     )
