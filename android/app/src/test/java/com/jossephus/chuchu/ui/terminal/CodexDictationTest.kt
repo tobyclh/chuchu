@@ -27,6 +27,22 @@ class CodexDictationTest {
         }
     }
 
+    @Test fun skipToolAndInterfaceBlocksEvenWithWrappedIdentifiers() {
+        val hints = codexDictation(listOf("• Try GPU shaders. Ordinary English.", "• Tool output",
+            "  FooBar appears here", "• Interface", "  BazBop update", "› Input"), null, "demo")!!
+        assertEquals(listOf("Try GPU shaders. Ordinary English."), hints.phrases)
+        assertEquals(listOf("demo", "GPU"), hints.terms)
+    }
+
+    @Test fun carryAllOneHundredRankedTerms() {
+        val words = (1..100).map { "Module$it" }
+        val index = "herdr-dictation-v1\ndemo\t" + words.joinToString("\t")
+        val hints = codexDictation(listOf("• Try Module99 now.", "› Input"), null, "demo", true,
+            "demo", ProjectVocabulary.parse(index.toByteArray()))!!
+        assertEquals("Module99", hints.terms.first())
+        assertEquals(words.toSet(), hints.terms.toSet())
+    }
+
     @Test fun shellAndCredentialsAreExcluded() {
         assertNull(codexDictation(listOf("• Some prose.", "user $ "), "shell", "repo"))
         assertNull(codexDictation(listOf("• Password is hidden.", "› "), null, null))

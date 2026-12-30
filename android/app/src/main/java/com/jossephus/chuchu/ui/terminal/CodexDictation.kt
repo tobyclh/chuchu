@@ -33,7 +33,7 @@ private val identifier = Regex("""[A-Za-z][A-Za-z0-9_+#.-]{1,31}""")
 // Codex draws its queued messages as bullets between the transcript and the
 // editor. Stop at the heading, before collecting either terms or excerpts.
 private val queued = Regex("""(?i)^messages? to be submitted(?:\s|$)""")
-private val tools = Regex("""^(Explored|Edited|Ran|Working|Running|Context compacted|Updated Plan|Called|Searching|Reconnecting|Waiting)\b""")
+private val tools = Regex("""(?i)^(Tool output|Interface|Tool call|Command output|Background terminal|Plan updated|Worked for|Explored|Edited|Ran|Working|Running|Context compacted|Updated Plan|Called|Searching|Reconnecting|Waiting)\b""")
 private val unsafe = Regex("""(?i)https?://|www\.|[/@<>=`{}|\\]|\d{4}|\b(?:password|passcode|secret|token|otp|bearer)\b|\S{33}""")
 private val spellings = listOf("Chuchu", "Herdr", "Spinny", "Hex", "Qwen", "Matrix", "SchildiChat", "S10U", "X17U",
     "Codex", "Gboard", "Termux", "Parakeet", "ASR", "GGUF", "Vulkan", "Android", "Kotlin").associateBy { it.lowercase() }
@@ -74,22 +74,23 @@ internal fun codexDictation(lines: List<String>, title: String?, project: String
         project?.let { add(it) }
         if (recent.isEmpty()) add("Codex")
     }.filter { identifier.matches(it) && !unsafe.containsMatchIn(it) && it !in listOf("home", "Documents", "root") }
+    // Capitalized English prose and status labels are poor vocabulary.
+    // Keep known project spellings, acronyms and mixed-case identifiers.
     val words = recent.flatMap { line -> identifier.findAll(line).map { it.value.trimEnd('.') }
-        .filter { it.length >= 3 && (it.lowercase() in spellings || it.drop(1).any(Char::isUpperCase) ||
-            it.any(Char::isDigit) || (!line.startsWith(it) && it.first().isUpperCase() &&
-                it !in setOf("The", "That", "This", "There", "Here", "When", "Now", "Both", "You", "Next", "But", "For", "And", "Try"))) }.take(6) }
+        .filter { it.length >= 2 && (it.lowercase() in spellings || it.drop(1).any(Char::isUpperCase)) }
+        .take(12) }
     val dictionary = vocabulary.terms(projectPath)
     val terms = if (dictionary.isEmpty()) {
         (names.take(1) + words + names.drop(1)).map { spellings[it.lowercase()] ?: it }
-            .distinctBy { it.lowercase() }.take(8)
+            .distinctBy { it.lowercase() }.take(24)
     } else {
         // Favor this thread's mentions, retaining the project's canonical spelling.
         // The newest excerpt still reaches Hex independently of the term ranking.
         val known = dictionary.associateBy { it.lowercase() }
         val mentioned = (names + recent.flatMap { identifier.findAll(it).map { m -> m.value.trimEnd('.') } })
             .mapNotNull { known[it.lowercase()] }.distinct().take(3)
-        val technical = words.filter { it.lowercase() in spellings || it.drop(1).any(Char::isUpperCase) }
-        (mentioned + dictionary.take(3) + technical + dictionary).distinctBy { it.lowercase() }.take(24)
+        val technical = words.map { known[it.lowercase()] ?: spellings[it.lowercase()] ?: it }
+        (mentioned + dictionary.take(3) + technical + dictionary).distinctBy { it.lowercase() }.take(100)
     }
     return CodexDictation(terms, recent.map { if (it.length <= 160) it else it.take(160).substringBeforeLast(' ') }, projectPath)
 }
