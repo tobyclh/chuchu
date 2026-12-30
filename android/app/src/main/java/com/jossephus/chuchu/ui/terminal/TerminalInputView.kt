@@ -476,8 +476,10 @@ class TerminalInputView(context: Context) : EditText(context) {
         }
 
         private fun emitDiff(source: String, before: String, after: String) {
-            val commonLen = before.zip(after).takeWhile { it.first == it.second }.size
-            val deletes = before.length - commonLen
+            // Terminal backspaces count characters. A supplementary character
+            // occupies two UTF-16 units but needs only one DEL.
+            val commonLen = before.commonPrefixWith(after).length
+            val deletes = before.codePointCount(commonLen, before.length)
             val inserted = after.substring(commonLen)
             logConn(
                 "emitDiff source=$source before=${view.describeText(before)} after=${view.describeText(after)} del=$deletes ins=${view.describeText(inserted)}",
@@ -660,16 +662,26 @@ class TerminalInputView(context: Context) : EditText(context) {
             return extracted
         }
 
-        override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+        override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean =
+            deleteAndMoveCaret(beforeLength, afterLength, codePoints = false)
+
+        // BaseInputConnection handles this separately from deleteSurroundingText.
+        // It edits the local mirror but has no way to notify the terminal.
+        override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean =
+            deleteAndMoveCaret(beforeLength, afterLength, codePoints = true)
+
+        private fun deleteAndMoveCaret(beforeLength: Int, afterLength: Int, codePoints: Boolean): Boolean {
             val mirrorWasEmpty = getEditable().isEmpty()
-            val ok = deleteSurroundingTextAndEmit(beforeLength, afterLength)
-            moveImeCaret(if (mirrorWasEmpty) -beforeLength.coerceAtLeast(0) else 0)
+            val ok = deleteSurroundingTextAndEmit(beforeLength, afterLength, codePoints)
+            if (ok) moveImeCaret(if (mirrorWasEmpty) -beforeLength.coerceAtLeast(0) else 0)
             return ok
         }
 
-        private fun deleteSurroundingTextAndEmit(beforeLength: Int, afterLength: Int): Boolean {
+        private fun deleteSurroundingTextAndEmit(beforeLength: Int, afterLength: Int, codePoints: Boolean): Boolean {
             val before = getEditable().toString()
-            val ok = super.deleteSurroundingText(beforeLength, afterLength)
+            val ok = if (codePoints) super.deleteSurroundingTextInCodePoints(beforeLength, afterLength)
+                else super.deleteSurroundingText(beforeLength, afterLength)
+            if (!ok) return false
             val after = getEditable().toString()
             logConn(
                 "deleteSurroundingText beforeLen=$beforeLength afterLen=$afterLength ok=$ok before=${view.describeText(before)} after=${view.describeText(after)} suppress=${view.suppressInput}",
